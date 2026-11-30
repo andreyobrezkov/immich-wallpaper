@@ -1,7 +1,7 @@
 {
   "name": "immich-wallpaper",
   "productName": "Immich Wallpaper",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Tray app that sets Windows wallpaper from filtered Immich photos",
   "private": true,
   "homepage": "https://github.com/andreyobrezkov/immich-wallpaper",

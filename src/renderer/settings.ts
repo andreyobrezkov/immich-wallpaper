@@ -51,7 +51,12 @@ const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 interface EditSet {
   name: string; enabled: boolean; days: number[]; from: string; to: string;
   tags: NamedItem[]; albums: NamedItem[]; people: NamedItem[]; favoritesOnly: boolean; smartQuery: string;
+  tagsMatch: Match; albumsMatch: Match; peopleMatch: Match;
 }
+type Match = 'all' | 'any';
+const MATCH_FIELDS = ['tagsMatch', 'albumsMatch', 'peopleMatch'] as const;
+/** same defaults as DEFAULTS in config.ts (sets saved before 0.3.1 have no match fields) */
+const MATCH_DEFAULTS: Record<(typeof MATCH_FIELDS)[number], Match> = { tagsMatch: 'all', albumsMatch: 'any', peopleMatch: 'all' };
 let sets: EditSet[] = [];
 let curSet = 0;
 const NEEDED_PERMS = ['asset.read', 'asset.view', 'tag.read', 'album.read', 'person.read', 'asset.download'];
@@ -152,7 +157,11 @@ const pickers = {
 };
 
 // ---------- filter sets ----------
-const filtersOf = (s: EditSet) => ({ tags: s.tags, albums: s.albums, people: s.people, favoritesOnly: s.favoritesOnly, smartQuery: s.smartQuery });
+const filtersOf = (s: EditSet) => ({
+  tags: s.tags, albums: s.albums, people: s.people, favoritesOnly: s.favoritesOnly, smartQuery: s.smartQuery,
+  tagsMatch: s.tagsMatch ?? MATCH_DEFAULTS.tagsMatch, albumsMatch: s.albumsMatch ?? MATCH_DEFAULTS.albumsMatch,
+  peopleMatch: s.peopleMatch ?? MATCH_DEFAULTS.peopleMatch,
+});
 
 function initSets(cfg: Record<string, any>) {
   sets = [
@@ -176,6 +185,7 @@ function storeSet() {
   const s = sets[curSet];
   s.tags = pickers.tags.value; s.albums = pickers.albums.value; s.people = pickers.people.value;
   s.favoritesOnly = $('favoritesOnly').checked; s.smartQuery = $('smartQuery').value.trim();
+  for (const m of MATCH_FIELDS) s[m] = $<HTMLSelectElement>(m).value as Match;
   if (curSet > 0) {
     s.name = $('setName').value.trim() || `Set ${curSet}`;
     s.enabled = $('setEnabled').checked;
@@ -189,6 +199,7 @@ function loadSet() {
   const s = sets[curSet];
   pickers.tags.set(s.tags); pickers.albums.set(s.albums); pickers.people.set(s.people);
   $('favoritesOnly').checked = s.favoritesOnly; $('smartQuery').value = s.smartQuery;
+  for (const m of MATCH_FIELDS) $<HTMLSelectElement>(m).value = s[m] ?? MATCH_DEFAULTS[m];
   const sched = $<HTMLDivElement>('setSchedule');
   sched.hidden = curSet === 0;
   ($<HTMLButtonElement>('setDelete')).disabled = curSet === 0;

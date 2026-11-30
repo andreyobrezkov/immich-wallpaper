@@ -1,5 +1,5 @@
-// Filtering and selection logic (port of Set-ImmichWallpaper.ps1).
-import type { Config, Orientation } from './config';
+// Filtering and selection logic.
+import { DEFAULTS, type Config, type Orientation } from './config';
 import type { Asset, ImmichClient, SearchFilter } from './immich';
 
 export type ConcreteOrientation = Exclude<Orientation, 'auto'>;
@@ -34,20 +34,48 @@ export function rejectReason(a: Asset, cfg: Config, o: ConcreteOrientation, bloc
   return null;
 }
 
-export function buildFilter(cfg: Config): SearchFilter {
-  const f: SearchFilter = { type: 'IMAGE', withExif: true };
-  if (cfg.tags.length) f.tagIds = cfg.tags.map(t => t.id);
-  if (cfg.albums.length) f.albumIds = cfg.albums.map(t => t.id);
-  if (cfg.people.length) f.personIds = cfg.people.map(t => t.id);
-  if (cfg.favoritesOnly) f.isFavorite = true;
-  return f;
+const FIELDS = [
+  { list: 'tags', match: 'tagsMatch', key: 'tagIds' },
+  { list: 'albums', match: 'albumsMatch', key: 'albumIds' },
+  { list: 'people', match: 'peopleMatch', key: 'personIds' },
+] as const;
+
+/** Immich can only AND several ids of one kind; "any" is done by one query per id. */
+export const MAX_QUERIES = 20;
+
+export const matchOf = (cfg: Config, f: (typeof FIELDS)[number]) => cfg[f.match] ?? DEFAULTS[f.match];
+
+/**
+ * Server-side filters. With "any" for a field that has several items the result is one filter per item
+ * (several "any" fields multiply); the union of their results is what the user asked for.
+ */
+export function buildFilters(cfg: Config): SearchFilter[] {
+  const base: SearchFilter = { type: 'IMAGE', withExif: true };
+  if (cfg.favoritesOnly) base.isFavorite = true;
+  let filters = [base];
+  for (const f of FIELDS) {
+    const ids = cfg[f.list].map(x => x.id);
+    if (!ids.length) continue;
+    if (matchOf(cfg, f) === 'any' && ids.length > 1) {
+      filters = filters.flatMap(x => ids.map(id => ({ ...x, [f.key]: [id] })));
+    } else {
+      filters = filters.map(x => ({ ...x, [f.key]: ids }));
+    }
+  }
+  if (filters.length > MAX_QUERIES) {
+    throw new Error(`too many combinations (${filters.length}) - use "all of" for some fields or pick fewer items (max ${MAX_QUERIES} queries)`);
+  }
+  return filters;
 }
 
 export function describeFilters(cfg: Config, o: ConcreteOrientation): string {
   const d = [`orientation=${o}`, `min=${cfg.minWidth}x${cfg.minHeight}`];
-  if (cfg.tags.length) d.push(`tags=${cfg.tags.map(t => t.name).join('|')}`);
-  if (cfg.albums.length) d.push(`albums=${cfg.albums.map(t => t.name).join('|')}`);
-  if (cfg.people.length) d.push(`people=${cfg.people.map(t => t.name).join('|')}`);
+  for (const f of FIELDS) {
+    const items = cfg[f.list];
+    if (!items.length) continue;
+    const mode = items.length > 1 ? ` (${matchOf(cfg, f)})` : '';
+    d.push(`${f.list}=${items.map(t => t.name).join('|')}${mode}`);
+  }
   if (cfg.favoritesOnly) d.push('favorites');
   if (cfg.smartQuery) d.push(`smart='${cfg.smartQuery}' top ${cfg.smartTop}`);
   return d.join(', ');
@@ -69,20 +97,18 @@ export function summarize(rejected: Record<string, number>): string {
 
 /** One batch of candidates: a random sample, or the top N of a smart search (ranked). */
 export async function fetchBatch(client: ImmichClient, cfg: Config, o: ConcreteOrientation, blocked: Set<string>): Promise<Batch> {
-  const filter = buildFilter(cfg);
-  let fetched: Asset[] = [];
+  const filters = buildFilters(cfg);
+  let fetched: Asset[];
   let complete: boolean;
   if (cfg.smartQuery) {
-    let page: number | null = 1;
-    while (page && fetched.length < cfg.smartTop) {
-      const res = await client.smart(filter, cfg.smartQuery, page, Math.min(100, cfg.smartTop - fetched.length));
-      fetched.push(...res.assets.items);
-      page = res.assets.nextPage ? Number(res.assets.nextPage) : null;
-    }
+    // each query is ranked; interleave them so every album/tag/person keeps its best matches near the top
+    const lists = await Promise.all(filters.map(f => smartTop(client, f, cfg.smartQuery, cfg.smartTop)));
+    fetched = interleave(lists).slice(0, cfg.smartTop);
     complete = true;
   } else {
-    fetched = await client.random(filter, cfg.batchSize);
-    complete = fetched.length < cfg.batchSize;
+    const lists = await Promise.all(filters.map(f => client.random(f, cfg.batchSize)));
+    fetched = shuffle(unique(lists.flat()));
+    complete = lists.every(l => l.length < cfg.batchSize);
   }
   const pass: Asset[] = [];
   const rejected: Record<string, number> = {};
@@ -91,6 +117,33 @@ export async function fetchBatch(client: ImmichClient, cfg: Config, o: ConcreteO
     if (r) rejected[r] = (rejected[r] ?? 0) + 1; else pass.push(a);
   }
   return { fetched, pass, rejected, complete, smart: !!cfg.smartQuery };
+}
+
+async function smartTop(client: ImmichClient, filter: SearchFilter, query: string, top: number): Promise<Asset[]> {
+  const out: Asset[] = [];
+  let page: number | null = 1;
+  while (page && out.length < top) {
+    const res = await client.smart(filter, query, page, Math.min(100, top - out.length));
+    out.push(...res.assets.items);
+    page = res.assets.nextPage ? Number(res.assets.nextPage) : null;
+  }
+  return out;
+}
+
+function unique(list: Asset[]): Asset[] {
+  const seen = new Set<string>();
+  return list.filter(a => !seen.has(a.id) && (seen.add(a.id), true));
+}
+
+function interleave(lists: Asset[][]): Asset[] {
+  const out: Asset[] = [];
+  for (let i = 0; lists.some(l => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]);
+  return unique(out);
+}
+
+function shuffle<T>(a: T[]): T[] {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
 }
 
 export interface Pick { asset: Asset; rank?: number; newRound: boolean }

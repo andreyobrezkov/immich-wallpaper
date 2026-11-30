@@ -67,6 +67,8 @@
   .current { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
   .current img { width: 160px; aspect-ratio: 16/10; object-fit: cover; border-radius: 6px; background: var(--chip); }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  .fieldhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .fieldhead select.match { width: auto; padding: 1px 6px; font-size: 12px; margin-bottom: 3px; }
   .setbar { display: flex; gap: 6px; margin-bottom: 6px; }
   .setbar select { flex: 1; }
   .setsched { border-left: 3px solid var(--accent); padding: 0 0 6px 10px; margin: 6px 0 10px; }
@@ -121,10 +123,13 @@
         </div>
         <div class="hint">"To" earlier than "From" means overnight. Same time = all day. The first matching set in the list wins; otherwise Default is used.</div>
       </div>
-      <label>Tags</label><div class="picker" id="pick-tags"></div>
-      <label>Albums</label><div class="picker" id="pick-albums"></div>
-      <label>People</label><div class="picker" id="pick-people"></div>
-      <div class="hint">Several items in one field: a photo must match all of them.</div>
+      <div class="fieldhead"><label>Tags</label><select id="tagsMatch" class="match" aria-label="How tags combine"><option value="all">photo has all of them</option><option value="any">photo has any of them</option></select></div>
+      <div class="picker" id="pick-tags"></div>
+      <div class="fieldhead"><label>Albums</label><select id="albumsMatch" class="match" aria-label="How albums combine"><option value="any">photo is in any of them</option><option value="all">photo is in all of them</option></select></div>
+      <div class="picker" id="pick-albums"></div>
+      <div class="fieldhead"><label>People</label><select id="peopleMatch" class="match" aria-label="How people combine"><option value="all">all of them are in the photo</option><option value="any">any of them is in the photo</option></select></div>
+      <div class="picker" id="pick-people"></div>
+      <div class="hint">The selector next to a field matters only when it has several items. Different fields always combine: tags and albums and people.</div>
       <label class="inline"><input id="favoritesOnly" type="checkbox"> Favorites only</label>
       <label for="smartQuery">Smart search (describe the picture)</label>
       <input id="smartQuery" type="text" placeholder="e.g. mountains at sunset">

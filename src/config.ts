@@ -6,10 +6,16 @@ export interface Named { id: string; name: string }
 export type Orientation = 'auto' | 'landscape' | 'portrait' | 'square' | 'any';
 
 /** The "which photos" part of the settings; the default set lives in Config, others in profiles. */
+/** How several items of one field combine: photo must match all of them, or any one. */
+export type Match = 'all' | 'any';
+
 export interface FilterSet {
   tags: Named[];
   albums: Named[];
   people: Named[];
+  tagsMatch: Match;
+  albumsMatch: Match;
+  peopleMatch: Match;
   favoritesOnly: boolean;
   smartQuery: string;
 }
@@ -23,7 +29,7 @@ export interface Profile extends FilterSet {
   to: string;       // "HH:MM"
 }
 
-export const FILTER_KEYS = ['tags', 'albums', 'people', 'favoritesOnly', 'smartQuery'] as const;
+export const FILTER_KEYS = ['tags', 'albums', 'people', 'tagsMatch', 'albumsMatch', 'peopleMatch', 'favoritesOnly', 'smartQuery'] as const;
 
 export interface Config extends FilterSet {
   server: string;
@@ -52,6 +58,8 @@ export interface Config extends FilterSet {
 export const DEFAULTS: Config = {
   server: 'http://localhost:2283',
   tags: [], albums: [], people: [],
+  // albums: a photo is usually in one album, so "all of" several albums would almost always be empty
+  tagsMatch: 'all', albumsMatch: 'any', peopleMatch: 'all',
   favoritesOnly: false, smartQuery: '', smartTop: 100,
   profiles: [], perMonitor: true, lockScreen: false,
   orientation: 'auto', minWidth: 1920, minHeight: 1080, minAspect: 0, maxAspect: 0,
